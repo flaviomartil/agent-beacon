@@ -69,18 +69,12 @@ func readPhases(path string, query EventQuery) (EventResult, []EventRecord, erro
 	// Every report of a phase shares its session and its runtime, so a line outside the queried
 	// ones belongs to no phase the query can match, and is left out before grouping.
 	var records []EventRecord
-	err = scanRecords(path, false, func() { result.MalformedLines++ }, func(record EventRecord, line []byte) error {
+	result.MalformedLines, err = scanRecords(path, false, func(record EventRecord) error {
 		if query.Session != "" && (record.Event.Session == nil || !containsFold(record.Event.Session.ID, query.Session)) {
 			return nil
 		}
 		if query.Harness != "" && !strings.EqualFold(asymptoteobserve.NormalizeHarnessName(record.Event.Harness.Name), asymptoteobserve.NormalizeHarnessName(query.Harness)) {
 			return nil
-		}
-		if record.Repeat {
-			// A repeat is read for what it adds to its phase, never listed: its raw line is not kept.
-			record = withTime(record)
-		} else {
-			record = withLine(record, line)
 		}
 		records = append(records, record)
 		return nil
@@ -95,18 +89,14 @@ func readPhases(path string, query EventQuery) (EventResult, []EventRecord, erro
 	filters, freeText := query, query.Q
 	filters.Q = ""
 	for _, view := range asymptoteobserve.ProjectPhases(events) {
-		record := records[view.Indexes[0]]
-		record.Event = view.Event
-		record.Parsed, _ = asymptoteobserve.ParseTimestamp(view.Event.Timestamp)
-		record.WazuhLevel = WazuhLevel(view.Event.Event.Action)
+		ids := make([]string, len(view.Indexes))
+		for k, i := range view.Indexes {
+			ids[k] = records[i].ID
+		}
+		record := phaseRecord(records[view.Indexes[0]], view, ids)
 		if !matchesQuery(record, filters) || (freeText != "" && !phaseMatchesFreeText(record, records, view.Indexes, freeText)) {
 			continue
 		}
-		phase := &RecordPhase{ActionID: view.ActionID, Kind: view.Kind, Outcome: view.Outcome, Reports: make([]PhaseReport, len(view.Indexes))}
-		for k, i := range view.Indexes {
-			phase.Reports[k] = PhaseReport{ID: records[i].ID, ReportRef: asymptoteobserve.RefOf(records[i].Event)}
-		}
-		record.Phase = phase
 		result.TotalMatched++
 		if query.NoLimit {
 			result.Events = append(result.Events, record)
@@ -118,6 +108,24 @@ func readPhases(path string, query EventQuery) (EventResult, []EventRecord, erro
 	result.Returned = len(result.Events)
 	result.Truncated = result.TotalMatched > len(result.Events)
 	return result, records, nil
+}
+
+// phaseRecord is a phase as ReadEvents lists it: head, the record of its first report, with its
+// event merged from every report (view) and Phase naming each report under its record ID (ids;
+// one the reader does not know is empty). The history store builds its phases with it too.
+func phaseRecord(head EventRecord, view asymptoteobserve.PhaseView, ids []string) EventRecord {
+	head.Event = view.Event
+	head.Parsed, _ = asymptoteobserve.ParseTimestamp(view.Event.Timestamp)
+	head.WazuhLevel = WazuhLevel(view.Event.Event.Action)
+	phase := &RecordPhase{ActionID: view.ActionID, Kind: view.Kind, Outcome: view.Outcome, Reports: make([]PhaseReport, len(view.Reports))}
+	for k, report := range view.Reports {
+		phase.Reports[k].ReportRef = asymptoteobserve.RefOf(report)
+		if k < len(ids) {
+			phase.Reports[k].ID = ids[k]
+		}
+	}
+	head.Phase = phase
+	return head
 }
 
 // phaseMatchesFreeText reports whether q matches the merged record or any one report of its phase.
