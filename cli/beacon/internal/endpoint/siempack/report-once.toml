@@ -25,12 +25,12 @@ source = '''
 line, err = parse_json(.message)
 if err == null && is_object(line) && (line.action.kind == "tool_call" || line.action.kind == "prompt" || line.action.kind == "approval") && is_string(line.action.id) && line.action.id != "" {
   phase = downcase(string(line.event.action) ?? "")
-  invocation = includes([
+  either_phase = includes([
     "tool.invoked", "tool.started", "tool.call", "tool.execute.before", "tool.execution_start",
     "command.invoked", "command.execute.before", "mcp.tool_call", "mcp.tool_invoked",
   ], strip_whitespace(phase))
   result = false
-  if invocation {
+  if either_phase {
     result = !is_null(line.gen_ai.tool.call.result) ||
       (is_string(line.command.output) && line.command.output != "") ||
       !is_null(line.command.exit_code) ||
