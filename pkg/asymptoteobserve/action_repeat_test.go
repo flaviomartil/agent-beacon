@@ -43,6 +43,22 @@ func TestRepeatFilterSkipsAnotherPathsReportOfOnePhase(t *testing.T) {
 	}
 }
 
+// Codex's hook writes the grant it assumed when it let a call run, and its export the decision it
+// observed: one approval phase, reported twice. Oh My Pi reuses call ids, so its approvals of two
+// calls under one id cannot be told apart and are never compared.
+func TestRepeatFilterComparesApprovals(t *testing.T) {
+	log := []Event{
+		repeatReport("codex_cli", CollectionMethodHook, "approval.allowed", "e-hook", "call_1"),
+		repeatReport("codex_cli", CollectionMethodOTLP, "approval.allowed", "e-otlp", "call_1"),
+		repeatReport("codex_cli", CollectionMethodOTLP, "approval.requested", "e-req", "call_1"),
+		repeatReport("omp", CollectionMethodPlugin, "approval.allowed", "o-1", "read_12"),
+		repeatReport("omp", CollectionMethodHook, "approval.allowed", "o-2", "read_12"),
+	}
+	if got, want := repeatsOf(log), []bool{false, true, false, false, false}; !sameRepeats(got, want) {
+		t.Fatalf("repeats = %v, want %v", got, want)
+	}
+}
+
 // Devin reuses read_12 for two reads of one file, so both calls' reports carry one event.id. The
 // second call is not a repeat; the store's report of either call is.
 func TestRepeatFilterKeepsTheNextCallOfAReusedID(t *testing.T) {

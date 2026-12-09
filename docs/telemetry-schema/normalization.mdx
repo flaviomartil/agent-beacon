@@ -132,7 +132,9 @@ phase -- Claude Code's `PostToolUse` hook and its `tool_result` export of one Ba
 both are written: the action layer merges them, and the dashboard, `beacon scan`, the activity
 tools and the history store read each once, the first written. So do a prompt's reports: Claude
 Code's `UserPromptSubmit` hook, its `user_prompt` export and its transcript each write the
-`prompt.submitted` of one prompt, and readers list it once. A line repeats
+`prompt.submitted` of one prompt, and readers list it once. So do an approval's: Codex's hook
+writes the grant it assumed when it let a call run and its export the decision it observed, and
+readers list one `approval.allowed`. A line repeats
 an earlier one when a different capture path (`harness.collection_method`) wrote that one with the
 same action, `event.action`, `session.id`, `file.path` and result flag; a second line from the same
 path is a report of its own. The result flag is set only on an action that names a call before it
@@ -145,17 +147,17 @@ every other action names one phase by itself. The same report sent again (a sync
 and so is one call reported by two installations, such as Cursor running a Claude Code hook. Where
 a runtime issues one call ID to several calls in a session (Devin CLI, Kimi Code, Hermes, Oh My Pi,
 oh-my-opencode Senpi, Vercel fx), readers tell the calls apart by order, so the ID's next call is
-not taken for a repeat.
+not taken for a repeat; order cannot tell those calls' approvals apart, so each is listed.
 
 The Beacon Cloud forwarder and the SIEM packs that ship through Vector compare the same fields, read from the line's stamped
-`action`: a line whose `action.kind` is `prompt` or `tool_call` is sent unless a line with the same
+`action`: a line whose `action.kind` is `prompt`, `approval` or `tool_call` is sent unless a line with the same
 `action.id`, `event.action`, `session.id`, `file.path` and result flag was sent before it (Vector remembers the
 last 10,000 such lines until it restarts), and every other line is sent. They differ from Beacon's
 own readers in two ways. They do not track which capture path wrote a line, so they also fold a
 path's own second line. And Beacon stamps no `action` on the tool calls and approvals of the
 runtimes whose call IDs are reused (`devin-cli`, `kimi_code`, `hermes`, `omp`, `omo_senpi`,
 `vercel_fx`), because one ID there names several calls, so the packs send every
-tool call line of those runtimes. The Azure Monitor Agent path into Microsoft Sentinel, the Wazuh, Elastic
+tool call and approval line of those runtimes. The Azure Monitor Agent path into Microsoft Sentinel, the Wazuh, Elastic
 and Datadog shippers, and a cloud agent's upload to S3 or GCS send every line;
 [Microsoft Sentinel](/log-forwarding/microsoft-sentinel#repeated-reports) shows the same fold in KQL.
 
@@ -210,8 +212,14 @@ rollout's fork and settings records and the times its turn IDs carry.
 
 `beacon endpoint actions` (experimental) reads the runtime log as actions. It groups each
 action's reports and merges them into one event that keeps what each path reported: the hook's
-command output and exit code, the export's duration, the highest severity. It prints how many
-reports each runtime wrote against how many actions they describe.
+command output and exit code, the export's duration, the highest severity. A present `0` or
+`false` is a value another path does not replace. Each text field (a prompt's text, a command's
+output, a diff, a tool's arguments and result, `raw`) comes whole from one report, a path's copy
+that was not cut before one that was, and `content` describes the report the text came from. A
+tool call any path reported as failed (`tool.failed`, an error, a nonzero exit code) shows outcome
+`failed`, even when another path reported the file it changed. It prints how many reports each
+runtime wrote against how many actions they describe, and with `--session`, each action of a
+session with its outcome.
 
 ## OpenTelemetry GenAI fields
 

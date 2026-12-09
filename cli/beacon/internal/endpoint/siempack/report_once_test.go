@@ -89,6 +89,11 @@ encoding.codec = "json"
 		`{"n":"prompt-hook","harness":{"collection_method":"hook"},"action":{"kind":"prompt","id":"p1"},"event":{"action":"prompt.submitted"},"session":{"id":"s"}}`,
 		`{"n":"prompt-sync","harness":{"collection_method":"poll"},"action":{"kind":"prompt","id":"p1"},"event":{"action":"prompt.submitted"},"session":{"id":"s"}}`,
 		`{"n":"prompt-next","harness":{"collection_method":"hook"},"action":{"kind":"prompt","id":"p2"},"event":{"action":"prompt.submitted"},"session":{"id":"s"}}`,
+		// An approval's hook and export reports of one decision: one is sent. The call's request
+		// is another phase.
+		`{"n":"grant-hook","harness":{"collection_method":"hook"},"action":{"kind":"approval","id":"g1"},"event":{"action":"approval.allowed"},"session":{"id":"s"}}`,
+		`{"n":"grant-otlp","harness":{"collection_method":"otlp"},"action":{"kind":"approval","id":"g1"},"event":{"action":"approval.allowed"},"session":{"id":"s"}}`,
+		`{"n":"grant-request","harness":{"collection_method":"otlp"},"action":{"kind":"approval","id":"g1"},"event":{"action":"approval.requested"},"session":{"id":"s"}}`,
 		// A runtime whose call ids are reused stamps no action: every line is sent, even under one event.id.
 		`{"n":"unstamped-1","event":{"action":"command.executed","id":"e9"},"session":{"id":"s"}}`,
 		`{"n":"unstamped-2","event":{"action":"command.executed","id":"e9"},"session":{"id":"s"}}`,
@@ -116,7 +121,7 @@ encoding.codec = "json"
 		sent = append(sent, event.N+event.Unparsed)
 	}
 	slices.Sort(sent)
-	want := []string{"completed", "file-a", "file-b", "hook", "mcp-call", "mcp-result", "not json", "not json",
+	want := []string{"completed", "file-a", "file-b", "grant-hook", "grant-request", "hook", "mcp-call", "mcp-result", "not json", "not json",
 		"other-session", "post-hook", "pre-hook", "prompt-hook", "prompt-next", "turn-1", "turn-2", "unstamped-1", "unstamped-2"}
 	if !slices.Equal(sent, want) {
 		t.Fatalf("sent %q, want %q", sent, want)
