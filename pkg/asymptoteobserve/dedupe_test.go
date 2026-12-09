@@ -1,6 +1,7 @@
 package asymptoteobserve
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -147,14 +148,13 @@ func TestIsDuplicateEndpointEvent(t *testing.T) {
 // The alias rules still have to apply where they came from, or an MCP call reported as
 // "mcp__server__tool" by the hook stops matching the collector's separate server and tool fields.
 func TestDedupeTargetStillAliasesMCPNames(t *testing.T) {
-	hook := map[string]interface{}{
-		"mcp":  map[string]interface{}{"server": "clickhouse"},
-		"tool": map[string]interface{}{"name": "mcp__clickhouse__execute_sql"},
+	var hookEvent, collectorEvent Event
+	if err := json.Unmarshal([]byte(`{"mcp":{"server":"clickhouse"},"tool":{"name":"mcp__clickhouse__execute_sql"}}`), &hookEvent); err != nil {
+		t.Fatal(err)
 	}
-	collector := map[string]interface{}{
-		"mcp": map[string]interface{}{"server": "clickhouse", "tool": "clickhouse:execute_sql"},
+	if err := json.Unmarshal([]byte(`{"mcp":{"server":"clickhouse","tool":"clickhouse:execute_sql"}}`), &collectorEvent); err != nil {
+		t.Fatal(err)
 	}
-	hookEvent, collectorEvent := identityEvent(hook), identityEvent(collector)
 	if hookTarget, collectorTarget := eventDedupeTarget("mcp.tool_invoked", &hookEvent), eventDedupeTarget("mcp.tool_invoked", &collectorEvent); hookTarget != collectorTarget {
 		t.Fatalf("MCP targets diverged: hook %q, collector %q", hookTarget, collectorTarget)
 	}

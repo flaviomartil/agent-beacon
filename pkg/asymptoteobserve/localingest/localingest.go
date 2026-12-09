@@ -157,8 +157,17 @@ func StampLine(line []byte, peer Peer, lookupName func(uid string) string) ([]by
 		return nil, errors.New("the peer has no account")
 	}
 	// The action block is derived again here, as the event's id is: what the sender claims about
-	// which action its report describes is not taken on its word.
-	asymptoteobserve.RederiveActionMap(event)
+	// which action its report describes is not taken on its word. The line is read as the Event it
+	// reports to derive it, and only the block is written back: everything else stays as the
+	// sender spelled it (see above). A line that does not read as an Event names no action.
+	delete(event, "action")
+	var reported asymptoteobserve.Event
+	if json.Unmarshal(line, &reported) == nil {
+		asymptoteobserve.RederiveAction(&reported)
+		if reported.Action != nil {
+			event["action"] = reported.Action
+		}
+	}
 	user := map[string]interface{}{"uid": peer.UID}
 	if lookupName != nil {
 		if name := strings.TrimSpace(lookupName(peer.UID)); name != "" {

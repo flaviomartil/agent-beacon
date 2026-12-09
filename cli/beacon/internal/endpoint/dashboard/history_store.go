@@ -45,7 +45,7 @@ import (
 const (
 	// historySchemaVersion is the table layout. A store of an older layout is migrated when it is
 	// opened; one of a newer layout is not read, and every query falls back to the JSONL scan.
-	historySchemaVersion = 2
+	historySchemaVersion = 3
 	// historyDerivationVersion covers everything computed from a stored line beyond the action
 	// layer's own rules (asymptoteobserve.ActionReducerVersion, which the store records beside it):
 	// trace keys, event numbers, types, summaries and search text. Bump it when that projection
@@ -76,7 +76,9 @@ var (
 // reports is every line, in log order: the row ID rises with every line read, oldest file first.
 // event_row is the events row of the line's phase -- the line's own ID when it starts the phase --
 // and repeat_key, action_id, kind and call where the projector placed it. line_no is the line's
-// number in its file, unknown for a line a schema-1 store set aside.
+// number in its file, unknown for a line a schema-1 store set aside. session_id is the line's
+// session.id (reportSession), "" for a line of no session: the history scan judges a session's
+// reports apart from the rest (ScanHistory).
 //
 // phase_keys holds, per repeat key, the capture path that reported it first and the events row of
 // the phase it started; phase_calls the call counts of each action of a runtime whose call ids
@@ -98,9 +100,11 @@ var historyReportsSchema = []string{
 		-- The raw-key set the stored line kept (historyRawKeysVersion); a line stored before the
 		-- token aggregator's raw keys were kept is 1.
 		raw_keys_version INTEGER NOT NULL DEFAULT 1,
+		session_id TEXT NOT NULL DEFAULT '',
 		UNIQUE (source_id, file_key, offset)
 	)`,
 	`CREATE INDEX reports_by_event ON reports (event_row)`,
+	historyReportsBySession,
 	`CREATE TABLE phase_keys (
 		source_id INTEGER NOT NULL,
 		key TEXT NOT NULL,
@@ -120,6 +124,28 @@ var historyReportsSchema = []string{
 		event_key TEXT NOT NULL,
 		deliveries TEXT NOT NULL,
 		PRIMARY KEY (source_id, event_key)
+	)`,
+}
+
+// historyReportsBySession serves the history scan: a log's sessions with their newest report and
+// report count, and one session's reports in log order.
+const historyReportsBySession = `CREATE INDEX reports_by_session ON reports (source_id, session_id, id)`
+
+// historyScanSchema is what the history scan keeps of each session (ScanHistory): what the rules
+// found in it (a historyScanResult's JSON, compressed as a stored line is), under the session's
+// newest report and report count and the versions it was judged under. A row that differs from the
+// session's reports or from the current versions in any of them is judged again.
+var historyScanSchema = []string{
+	`CREATE TABLE scan_cache (
+		source_id INTEGER NOT NULL,
+		session_id TEXT NOT NULL,
+		max_report INTEGER NOT NULL,
+		report_count INTEGER NOT NULL,
+		rules_digest TEXT NOT NULL,
+		reducer_version INTEGER NOT NULL,
+		derivation_version INTEGER NOT NULL,
+		result BLOB NOT NULL,
+		PRIMARY KEY (source_id, session_id)
 	)`,
 }
 
@@ -340,6 +366,8 @@ func (s *historyStore) ensureSchema() error {
 		return nil
 	case number == 1:
 		return s.migrateSchema1()
+	case number == 2:
+		return s.migrateSchema2()
 	case number > historySchemaVersion:
 		return errHistoryNewer
 	}
@@ -432,7 +460,7 @@ func (s *historyStore) createSchema() error {
 		`CREATE VIRTUAL TABLE event_fts USING fts5(hay, content='events', content_rowid='id', tokenize='trigram case_sensitive 1')`,
 		`CREATE VIRTUAL TABLE trace_fts USING fts5(hay, content='traces', content_rowid='id', tokenize='trigram case_sensitive 1')`,
 	}
-	stmts = append(append(stmts, historyEventsSchema...), historyReportsSchema...)
+	stmts = append(append(append(stmts, historyEventsSchema...), historyReportsSchema...), historyScanSchema...)
 	for _, stmt := range stmts {
 		if _, err := tx.Exec(stmt); err != nil {
 			return err
