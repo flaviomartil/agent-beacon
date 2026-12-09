@@ -14,9 +14,10 @@
 #
 # Every other line goes around the dedupe and is sent: one that reports none of those, and every
 # tool call and approval line of a runtime whose call ids are reused (devin-cli, kimi_code, hermes,
-# omp, omo_senpi, vercel_fx), which Beacon does not stamp with an action because one id names many
-# calls. The last 10000 compared lines are remembered, far more than lie between two capture paths'
-# reports; the memory does not survive a restart, so a repeat read just after one is sent again.
+# omp, omo_senpi, vercel_fx) that carries no gen_ai.tool.call.uid naming its call or approval,
+# which Beacon does not stamp with an action because one id names many calls. The last 10000
+# compared lines are remembered, far more than lie between two capture paths' reports; the memory
+# does not survive a restart, so a repeat read just after one is sent again.
 [transforms.beacon_report]
 type = "remap"
 inputs = ["{{REPORT_ONCE_INPUT}}"]

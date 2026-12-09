@@ -30,7 +30,7 @@ BeaconRuntime_CL
 | summarize arg_min(TimeGenerated, *) by ActionId, Phase, SessionId, FilePath, Result, Row
 ```
 
-A row stamped with a prompt, approval or tool-call `action` keeps the first of its `action.id`, `event.action`, `session.id`, `file.path` and result flag. `Result` is the result flag: true only when an action that names a call before it runs carries what only a finished call has, so a transcript's `mcp.tool_invoked` (the call) and a hook's (its result) stay two rows. Every other row stays, including every tool-call and approval row of a runtime whose call IDs are reused, which carries no `action`. Don't fold on `event.id`: such a runtime's later calls can share it with the first.
+A row stamped with a prompt, approval or tool-call `action` keeps the first of its `action.id`, `event.action`, `session.id`, `file.path` and result flag. `Result` is the result flag: true only when an action that names a call before it runs carries what only a finished call has, so a transcript's `mcp.tool_invoked` (the call) and a hook's (its result) stay two rows. Every other row stays, including every tool-call and approval row of a runtime whose call IDs are reused that no `gen_ai.tool.call.uid` names, which carries no `action`. Don't fold on `event.id`: such a runtime's later calls without a uid can share it with the first.
 
 ## Runtime log paths
 
