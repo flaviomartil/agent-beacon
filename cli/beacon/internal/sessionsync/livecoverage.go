@@ -13,7 +13,7 @@ type LiveCoverage struct {
 	// From is, per session id, the earliest event the hooks wrote for it.
 	From map[string]time.Time
 	// Prompts is, per session id, the content.hash of every prompt the hooks recorded. Both paths
-	// hash a prompt with asymptoteobserve.RetainedContent, so the same prompt has the same hash on
+	// hash a prompt with asymptoteobserve.ContentMarker, so the same prompt has the same hash on
 	// either, in every retention mode.
 	Prompts map[string]map[string]bool
 }

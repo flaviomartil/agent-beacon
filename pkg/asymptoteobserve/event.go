@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -11,6 +12,13 @@ const (
 	Vendor        = "beacon"
 	Product       = "endpoint-agent"
 	SchemaVersion = "1.0"
+)
+
+// The event.kind values: what an agent runtime did (every capture path's event of a runtime), and
+// what Beacon itself did (its updates, its gateway's own state, its git linking budget).
+const (
+	KindAgentRuntime = "agent_runtime"
+	KindBeaconSystem = "beacon_system"
 )
 
 type Severity string
@@ -189,7 +197,7 @@ type FileInfo struct {
 	DiffBytes int    `json:"diff_bytes,omitempty"`
 	// Diff is the retained unified diff for the edit. DiffHash is the hash of the
 	// whole diff after secret redaction and DiffBytes the original diff's size
-	// (RetainedDiff), so both stay stable when the stored copy is truncated and
+	// (DiffMarker), so both stay stable when the stored copy is truncated and
 	// the hash never confirms a guess at a secret the stored diff no longer
 	// shows; the accompanying Content marker says whether either happened.
 	//
@@ -983,25 +991,43 @@ type NewEventOptions struct {
 	Fidelity string
 }
 
+// NewEvent starts an agent-runtime event (KindAgentRuntime) at the current time, on this host, as
+// the process's own user.
 func NewEvent(opts NewEventOptions) Event {
 	hostname, _ := os.Hostname()
 	userName := os.Getenv("USER")
 	if userName == "" {
 		userName = os.Getenv("USERNAME")
 	}
+	return NewEventAt(opts, hostname, UserInfo{Name: userName, UID: os.Getenv("UID")}, time.Now())
+}
+
+// NewEventAt is NewEvent for a writer that knows the host, the user and the time itself: a gateway
+// records the identity it resolved for the call (never its service account), at the time of the
+// call, and looks its host up once rather than for every event.
+//
+// A Category left empty is the one the action table gives (InferEventCategory), so an event is
+// filed the same way whether a reader meets it straight from a mapper or from the log;
+// PrepareEventForWrite applies the same table to events built without this constructor. A caller
+// passes a Category only for an action the table does not know.
+func NewEventAt(opts NewEventOptions, hostname string, user UserInfo, at time.Time) Event {
 	severity := opts.Severity
 	if severity == "" {
 		severity = SeverityInfo
 	}
+	category := opts.Category
+	if category == "" {
+		category = InferEventCategory(opts.Action)
+	}
 	return Event{
-		Timestamp:     FormatTimestamp(time.Now()),
+		Timestamp:     FormatTimestamp(at),
 		Vendor:        Vendor,
 		Product:       Product,
 		SchemaVersion: SchemaVersion,
 		Event: EventInfo{
-			Kind:     "agent_runtime",
+			Kind:     KindAgentRuntime,
 			Action:   opts.Action,
-			Category: opts.Category,
+			Category: category,
 			Fidelity: opts.Fidelity,
 		},
 		Severity: severity,
@@ -1010,10 +1036,7 @@ func NewEvent(opts NewEventOptions) Event {
 			OS:           runtime.GOOS,
 			AgentVersion: opts.AgentVersion,
 		},
-		User: UserInfo{
-			Name: userName,
-			UID:  os.Getenv("UID"),
-		},
+		User:    user,
 		Harness: opts.Harness,
 		Origin:  opts.Origin,
 		Run:     opts.Run,
@@ -1028,10 +1051,10 @@ func (e Event) Validate() error {
 	if e.Product != Product {
 		return errors.New("product must be endpoint-agent")
 	}
-	if e.SchemaVersion == "" {
+	if strings.TrimSpace(e.SchemaVersion) == "" {
 		return errors.New("schema_version is required")
 	}
-	if e.Event.Kind == "" || e.Event.Action == "" {
+	if strings.TrimSpace(e.Event.Kind) == "" || strings.TrimSpace(e.Event.Action) == "" {
 		return errors.New("event.kind and event.action are required")
 	}
 	if e.Severity == "" {
@@ -1054,7 +1077,7 @@ func (e Event) Validate() error {
 		return errors.New("event.fidelity must be observed or inferred")
 	}
 	if e.Harness.CollectionMethod != "" && !ValidCollectionMethod(e.Harness.CollectionMethod) {
-		return errors.New("harness.collection_method must be hook, otlp, plugin, poll, gateway, or proxy")
+		return errors.New("harness.collection_method must be " + collectionMethodsText())
 	}
 	if e.Content != nil && e.Content.Retention != "" {
 		switch e.Content.Retention {
